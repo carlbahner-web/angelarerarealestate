@@ -8,6 +8,7 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import {
   ADDRESS_BOX,
+  ADDRESS_MIN_SIZE,
   CANVAS,
   CAP_RATIO,
   PHOTO_BAND,
@@ -183,11 +184,45 @@ test("tracked text anchors back by the letter-space that follows its last glyph"
   assert.equal(layoutText(block({ align: "left" }), measure).lines[0].x, ADDRESS_BOX.x);
 });
 
-test("a long street address shrinks instead of running off the artwork", () => {
-  const b = block({ text: "1247 Old Gettysburg Pike, Suite 210, Mechanicsburg" });
+test("a street address a little too wide shrinks a little and stays on its line", () => {
+  const text = "1247 Old Gettysburg Pike W";
+  const b = block({ text });
   const laid = layoutText(b, measure);
   assert.ok(laid.size < b.size, "it should have shrunk");
+  assert.ok(laid.size >= ADDRESS_MIN_SIZE, `shrank below the floor: ${laid.size}`);
+  assert.deepEqual(laid.lines.map((l) => l.text), [text]);
+});
+
+/* Carl, Godzilla decisions quiz, 29 Nov 2026: "Wrap it onto two lines". A long
+ * street address shrank the whole block to a hairline on the post. */
+test("a long street address wraps onto two lines instead of shrinking below a readable size", () => {
+  const street = "1247 Old Gettysburg Pike, Suite 210, Mechanicsburg";
+  const text = ADDRESS_SEED.replace("373 Meetinghouse Ln", street);
+  const b = block({ text });
+  const laid = layoutText(b, measure);
+  assert.ok(laid.size >= ADDRESS_MIN_SIZE, `the address shrank to ${laid.size}px`);
+  const out = laid.lines.map((l) => l.text);
+  assert.equal(out.length, 9, "the street is two lines, everything else as typed");
+  assert.equal(`${out[0]} ${out[1]}`, street, "every word is kept, in order");
+  assert.deepEqual(out.slice(2), text.split("\n").slice(1), "the other lines are as typed");
+  for (const line of out) {
+    assert.ok(measure(line, laid.size, b.tracking) <= b.box.w + 1e-6, `"${line}" runs off the artwork`);
+  }
+  const height = (out.length - 1) * laid.size * b.lineHeight + laid.size * CAP_RATIO;
+  assert.ok(height <= b.box.h + 1e-6, "the block overran its box vertically");
+});
+
+test("a long line with no word space to break at still shrinks rather than running off", () => {
+  const b = block({ text: "AngelaReraRealEstateAndFriendsAndNeighbours.com" });
+  const laid = layoutText(b, measure);
+  assert.equal(laid.lines.length, 1);
   assert.ok(measure(b.text, laid.size, b.tracking) <= b.box.w + 1e-6, "still too wide after shrinking");
+});
+
+test("the badge never wraps: it shrinks, on its one line", () => {
+  const b = { ...badgeBlock(), text: "COMING SOON TO MEETINGHOUSE LANE AND BEYOND" };
+  const laid = layoutText(b, measure);
+  assert.equal(laid.lines.length, 1);
 });
 
 test("too many lines shrink too", () => {
@@ -197,8 +232,8 @@ test("too many lines shrink too", () => {
   assert.ok(height <= b.box.h + 1e-6, "the block overran its box vertically");
 });
 
-test("shrinking never re-breaks the lines the person typed", () => {
-  const text = "A very long first line indeed\nshort\nanother quite long line here";
+test("above the readable floor, shrinking never re-breaks the lines the person typed", () => {
+  const text = "A long first line, typed\nshort\nanother long line here";
   const laid = layoutText(block({ text }), measure);
   assert.deepEqual(
     laid.lines.map((l) => l.text),

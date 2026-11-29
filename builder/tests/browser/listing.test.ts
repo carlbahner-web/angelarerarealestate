@@ -16,6 +16,7 @@ import { after, test } from "node:test";
 import { BASE, newPage, stop } from "./harness.ts";
 import {
   ADDRESS_BOX,
+  ADDRESS_MIN_SIZE,
   ADDRESS_SIZE,
   ARCH_RIGHT,
   BADGE_BOX,
@@ -223,6 +224,28 @@ test("a long address shrinks on the canvas rather than running off it", async ()
   /* The gutter either side of the type column is navy in the artwork and has to
      stay navy however long the address gets - on the edge side, and on the arch
      side, where the neighbour is a photograph rather than a margin. */
+  const rightGutter = { x: ADDRESS_BOX.x + ADDRESS_BOX.w, y: 874, w: GUTTER, h: 338 };
+  const leftGutter = { x: ARCH_RIGHT + 1, y: 874, w: GUTTER, h: 338 };
+  assert.equal(await t.ink(rightGutter), 0, "the address ran into the edge margin");
+  assert.equal(await t.ink(leftGutter), 0, "the address ran into the arch's gutter");
+  clean(t);
+  await t.close();
+});
+
+/* Carl, Godzilla decisions quiz, 29 Nov 2026: "Wrap it onto two lines". Typed as
+   one line, this street address used to shrink the whole block to a hairline.
+   Wrapped, its ink is two rows of type at a readable size: the address runs from
+   the first row's cap tops to the second row's baseline, at least a line's pitch
+   plus a cap height at the floor size. */
+test("a long street address wraps onto two lines on the canvas instead of shrinking to a hairline", async () => {
+  const t = await openTool();
+  await t.page.locator(".listing-block textarea").fill("1247 Old Gettysburg Pike, Suite 210, Mechanicsburg");
+  await t.page.waitForTimeout(400);
+  const bands = (await t.bands()).filter(([top]) => top < STRAPLINE_TOP);
+  assert.ok(bands.length >= 1, "the address drew nothing");
+  const span = bands[bands.length - 1][1] - bands[0][0];
+  const least = ADDRESS_MIN_SIZE * (LINE_HEIGHT + CAP_RATIO);
+  assert.ok(span >= least, `the address is ${span}px tall, under ${least}px: it shrank instead of wrapping (${JSON.stringify(bands)})`);
   const rightGutter = { x: ADDRESS_BOX.x + ADDRESS_BOX.w, y: 874, w: GUTTER, h: 338 };
   const leftGutter = { x: ARCH_RIGHT + 1, y: 874, w: GUTTER, h: 338 };
   assert.equal(await t.ink(rightGutter), 0, "the address ran into the edge margin");
