@@ -553,8 +553,17 @@ export type Measure = (line: string, size: number, tracking: number) => number;
  * Bisection rather than a step-down loop because `measure` is a canvas call and
  * a 40px block of 8 lines would otherwise cost hundreds of them per keystroke.
  */
+/* A word space at the badge's -0.2em keeps only a third of itself (TAY
+ * Wingman's space is 0.3em), so her own words - "COMING SOON TO MEETINGHOUSE",
+ * shrunk to fit - ran together into one word in the saved post. An en space is
+ * 0.5em, which the same tracking brings back to 0.3em: the font's own word gap.
+ * SOLD! and PENDING! have no spaces, so the artwork's match is untouched. */
+const EN_SPACE = "\u2002";
+
 export function layoutText(block: TextBlock, measure: Measure): LaidOutText {
-  const lines = block.text.split("\n");
+  const lines = block.text
+    .split("\n")
+    .map((l) => (block.tracking <= BADGE_TRACKING ? l.replace(/ /g, EN_SPACE) : l));
   const fits = (size: number): boolean => {
     const height = (lines.length - 1) * size * block.lineHeight + size * CAP_RATIO;
     if (height > block.box.h) return false;

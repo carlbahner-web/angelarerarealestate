@@ -456,3 +456,25 @@ test("a long badge shrinks rather than running into the arch", () => {
   assert.ok(measure(b.text, laid.size, b.tracking) <= BADGE_BOX.w + 1e-6);
 });
 
+
+/* TAY Wingman's own widths for the two spaces that matter: a word space is
+ * 0.3em, an en space 0.5em, a capital about 0.6em; tracking lands after every
+ * glyph. Measured off the real font in Chromium and WebKit, 29 Nov 2026. */
+const tayMeasure = (line: string, size: number, tracking: number) =>
+  [...line].reduce((w, ch) => w + size * ((ch === " " ? 0.3 : ch === " " ? 0.5 : 0.6) + tracking), 0);
+
+test("her own badge words keep a real word gap at the badge's tight tracking", () => {
+  const b = { ...badgeBlock(), text: "COMING SOON TO MEETINGHOUSE" };
+  const laid = layoutText(b, tayMeasure);
+  const line = laid.lines[0].text;
+  const words = line.split(/[  ]/);
+  assert.equal(words.join(" "), "COMING SOON TO MEETINGHOUSE", "the words are all there");
+  const gap = tayMeasure(line, laid.size, b.tracking) - tayMeasure(words.join(""), laid.size, b.tracking);
+  const perGap = gap / (words.length - 1);
+  assert.ok(perGap >= 0.25 * laid.size, `a word gap is ${(perGap / laid.size).toFixed(2)}em, the words run together`);
+});
+
+test("the address keeps its plain spaces: only the badge's tracking eats them", () => {
+  const laid = layoutText(block({ text: "373 Meetinghouse Ln" }), tayMeasure);
+  assert.equal(laid.lines[0].text, "373 Meetinghouse Ln");
+});
