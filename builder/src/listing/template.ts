@@ -546,9 +546,10 @@ export type Measure = (line: string, size: number, tracking: number) => number;
  * A template editor's one job is that whatever gets typed still looks composed,
  * and the realistic failure here is a long street name, not a novel: the address
  * box is sized for "373 Meetinghouse Ln" and someone will type "1247 Old
- * Gettysburg Pike Suite 210". Overflowing runs the type off the artwork; wrapping
- * silently re-breaks an address the person deliberately arranged into lines. So
- * the size gives, and the arrangement they typed survives.
+ * Gettysburg Pike Suite 210". Overflowing runs the type off the artwork, so the
+ * size gives first and the lines stay as they were typed, down to
+ * ADDRESS_MIN_SIZE; past that, the address's too-wide line wraps onto a second
+ * line rather than shrinking to a hairline (see ADDRESS_MIN_SIZE).
  *
  * Bisection rather than a step-down loop because `measure` is a canvas call and
  * a 40px block of 8 lines would otherwise cost hundreds of them per keystroke.
@@ -560,10 +561,19 @@ export type Measure = (line: string, size: number, tracking: number) => number;
  * SOLD! and PENDING! have no spaces, so the artwork's match is untouched. */
 const EN_SPACE = "\u2002";
 
-export function layoutText(block: TextBlock, measure: Measure): LaidOutText {
-  const lines = block.text
-    .split("\n")
-    .map((l) => (block.tracking <= BADGE_TRACKING ? l.replace(/ /g, EN_SPACE) : l));
+/* The smallest the address is set before a line too long for the box wraps.
+ *
+ * Shrinking alone turned a long street address into a hairline on the post: the
+ * whole block shrinks to the size its widest line allows. Carl, Godzilla
+ * decisions quiz, 29 Nov 2026: "Wrap it onto two lines". So below this size a
+ * line that is too wide breaks at a word space onto a second line, and the block
+ * is fitted again. 32px is 80% of ADDRESS_SIZE, about 11.6px on a 390px-wide
+ * phone showing the 1080px post (eyeballed as the smallest that still reads).
+ * The badge keeps shrinking: its words are a heading, set on one line. */
+export const ADDRESS_MIN_SIZE = 32;
+
+/** The largest size, at most `block.size`, at which `lines` fit the block's box. */
+function fitSize(lines: string[], block: TextBlock, measure: Measure): number {
   const fits = (size: number): boolean => {
     const height = (lines.length - 1) * size * block.lineHeight + size * CAP_RATIO;
     if (height > block.box.h) return false;
@@ -572,18 +582,51 @@ export function layoutText(block: TextBlock, measure: Measure): LaidOutText {
     }
     return true;
   };
+  if (fits(block.size)) return block.size;
+  let lo = 1;
+  let hi = block.size;
+  // 12 halvings takes a 200px block to under a tenth of a pixel of doubt.
+  for (let i = 0; i < 12; i++) {
+    const mid = (lo + hi) / 2;
+    if (fits(mid)) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+}
 
-  let size = block.size;
-  if (!fits(size)) {
-    let lo = 1;
-    let hi = size;
-    // 12 halvings takes a 200px block to under a tenth of a pixel of doubt.
-    for (let i = 0; i < 12; i++) {
-      const mid = (lo + hi) / 2;
-      if (fits(mid)) lo = mid;
-      else hi = mid;
+/** Break one line in two at the word space that leaves the wider half narrowest. */
+function wrapInTwo(line: string, size: number, block: TextBlock, measure: Measure): string[] {
+  let best: string[] = [line];
+  let bestWidth = Infinity;
+  for (let i = line.indexOf(" "); i > 0; i = line.indexOf(" ", i + 1)) {
+    const a = line.slice(0, i).trimEnd();
+    const b = line.slice(i + 1).trimStart();
+    if (!a || !b) continue;
+    const w = Math.max(measure(a, size, block.tracking), measure(b, size, block.tracking));
+    if (w < bestWidth) {
+      best = [a, b];
+      bestWidth = w;
     }
-    size = lo;
+  }
+  return best;
+}
+
+export function layoutText(block: TextBlock, measure: Measure): LaidOutText {
+  let lines = block.text
+    .split("\n")
+    .map((l) => (block.tracking <= BADGE_TRACKING ? l.replace(/ /g, EN_SPACE) : l));
+
+  let size = fitSize(lines, block, measure);
+  if (block.slot === "address" && size < ADDRESS_MIN_SIZE) {
+    const floor = Math.min(ADDRESS_MIN_SIZE, block.size);
+    const wrapped = lines.flatMap((l) =>
+      l && measure(l, floor, block.tracking) > block.box.w ? wrapInTwo(l, floor, block, measure) : [l],
+    );
+    const wrappedSize = fitSize(wrapped, block, measure);
+    if (wrappedSize > size) {
+      lines = wrapped;
+      size = wrappedSize;
+    }
   }
 
   /* Centring has to discount the TRAILING letter-space, or the ink lands off
