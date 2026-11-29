@@ -136,6 +136,52 @@ const INSIDE_COST = 0.2;
  * words and n is at most four, so exhaustive is cheap - twenty words is under a
  * thousand candidates - and exhaustive is the only way to be sure the most
  * balanced break is the one that wins. */
+/* Every break of a long title is too many to try: four lines of 120 words is
+ * 280,000 of them, and a pasted paragraph freezes the tab. So past this many a
+ * title tries only the breaks near where an even split by letters would put
+ * them, a few words either side of each. A title short enough to be a title is
+ * still tried every way. */
+const FULL_SEARCH = 4000;
+const NEAR = 3;
+
+function choose(k: number, r: number): number {
+  let c = 1;
+  for (let i = 0; i < r; i++) c = (c * (k - i)) / (i + 1);
+  return c;
+}
+
+function* candidates(words: string[], n: number): Generator<string[]> {
+  if (choose(words.length - 1, n - 1) <= FULL_SEARCH) {
+    yield* partitions(words, n);
+    return;
+  }
+  // ends[i] = letters up to the end of word i; an even split puts break k near total * k / n
+  const ends: number[] = [];
+  let run = 0;
+  for (const w of words) ends.push((run += w.length + 1));
+  const total = run;
+  const near = (k: number) => {
+    const target = (total * k) / n;
+    let i = 0;
+    while (i < words.length - 1 && ends[i] < target) i++;
+    return i + 1; // a break before word i + 1
+  };
+  const centres = Array.from({ length: n - 1 }, (_, k) => near(k + 1));
+  function* from(k: number, prev: number, cuts: number[]): Generator<string[]> {
+    if (k === n - 1) {
+      const edges = [0, ...cuts, words.length];
+      yield edges.slice(0, -1).map((a, j) => words.slice(a, edges[j + 1]).join(" "));
+      return;
+    }
+    const room = n - 1 - k; // breaks still to place after this one, each needing a word
+    for (let c = centres[k] - NEAR; c <= centres[k] + NEAR; c++) {
+      if (c <= prev || c > words.length - room) continue;
+      yield* from(k + 1, c, [...cuts, c]);
+    }
+  }
+  yield* from(0, 0, []);
+}
+
 function* partitions(words: string[], n: number): Generator<string[]> {
   if (n === 1) {
     yield [words.join(" ")];
@@ -200,7 +246,7 @@ export function breakTitle(text: string, measure: Measure): { lines: string[]; s
   const words = t.split(" ");
   let best: { lines: string[]; size: number; score: number } | null = null;
   for (let n = 1; n <= Math.min(MAX_LINES, words.length); n++) {
-    for (const lines of partitions(words, n)) {
+    for (const lines of candidates(words, n)) {
       const size = sizeFor(lines, measure);
       const s = score(lines, size, measure);
       // Strictly better only, so the fewer-lines candidate found first keeps a tie.
@@ -228,7 +274,7 @@ export function titleChoices(text: string, measure: Measure, max = 3): string[][
   const perCount: { lines: string[]; size: number; score: number }[] = [];
   for (let n = 1; n <= Math.min(MAX_LINES, words.length); n++) {
     let best: { lines: string[]; size: number; score: number } | null = null;
-    for (const lines of partitions(words, n)) {
+    for (const lines of candidates(words, n)) {
       const size = sizeFor(lines, measure);
       const s = score(lines, size, measure);
       if (!best || s > best.score + 0.01) best = { lines, size, score: s };

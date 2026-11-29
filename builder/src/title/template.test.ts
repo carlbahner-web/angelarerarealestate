@@ -105,3 +105,17 @@ test("layout choices start with the automatic one and differ in line count", () 
   assert.deepEqual(titleChoices("Just\nlisted", measure), [["JUST", "LISTED"]]);
   assert.deepEqual(titleChoices("  ", measure), []);
 });
+
+test("a very long title stays fast: the break search is capped, whatever the length", () => {
+  const word = ["pet", "owners:", "to", "fence", "or", "not", "to", "fence?", "a", "backyard"];
+  for (const count of [40, 120, 400]) {
+    const text = Array.from({ length: count }, (_, i) => word[i % word.length]).join(" ");
+    const t0 = performance.now();
+    const { lines } = breakTitle(text, measure);
+    const choices = titleChoices(text, measure);
+    const ms = performance.now() - t0;
+    assert.ok(ms < 250, `${count} words took ${Math.round(ms)}ms to break`);
+    assert.equal(lines.join(" "), clean(text), "every word is still there, in order");
+    assert.deepEqual(choices[0], lines);
+  }
+});
