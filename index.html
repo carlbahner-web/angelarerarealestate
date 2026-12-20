@@ -723,6 +723,12 @@ document.documentElement.classList.add("js");
   form.addEventListener('submit', function (e) {
     e.preventDefault();
     if (btn.disabled) return;          // a second quick tap does not send it twice
+    // A box holding only spaces or characters that draw nothing (zero-width, emoji marks, tag letters)
+    // is emptied, so the browser asks for it like any empty box. The same test as HOMEGROWN's hasVisibleText.
+    form.querySelectorAll('input[required], textarea[required]').forEach(function (el) {
+      var t = el.value.replace(/[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\u2800\u3164\uFEFF\uFFA0]/gu, '').trim();
+      if (!t.replace(/[\uFE00-\uFE0F\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/gu, '').trim()) el.value = '';
+    });
     if (!form.reportValidity()) return;
     btn.disabled = true;
     function reveal(failed) {
